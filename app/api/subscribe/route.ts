@@ -17,8 +17,9 @@ export async function POST(req: Request) {
   let email: unknown;
   let utmSource: unknown;
   let referringSite: unknown;
+  let welcome: unknown;
   try {
-    ({ email, utm_source: utmSource, referring_site: referringSite } =
+    ({ email, utm_source: utmSource, referring_site: referringSite, welcome } =
       await req.json());
   } catch {
     return NextResponse.json({ error: "Invalid request." }, { status: 400 });
@@ -45,6 +46,16 @@ export async function POST(req: Request) {
       ? referringSite.trim()
       : "alexsidhu.com";
 
+  // Trusted callers (the whitehorseai.ai lead email automation) can add someone
+  // without the beehiiv welcome email; they've already been emailed and told
+  // about the newsletter. Needs the shared secret so this can't be used to
+  // quietly sign up strangers. Everyone else always gets the welcome.
+  const quietSecret = process.env.SUBSCRIBE_QUIET_SECRET;
+  const quiet =
+    welcome === false &&
+    !!quietSecret &&
+    req.headers.get("x-subscribe-secret") === quietSecret;
+
   try {
     const res = await fetch(
       `https://api.beehiiv.com/v2/publications/${publicationId}/subscriptions`,
@@ -57,7 +68,7 @@ export async function POST(req: Request) {
         body: JSON.stringify({
           email: email.trim(),
           reactivate_existing: true,
-          send_welcome_email: true,
+          send_welcome_email: !quiet,
           utm_source,
           referring_site,
         }),
